@@ -4,14 +4,15 @@
 #include "IpcTransport.h"
 
 #include <windows.h>
+#include <mmdeviceapi.h>
 
 #include <string>
 #include <string_view>
 
 namespace ammod::output_device {
 
-// AppleMusic.exe (UI) writes and AMPLibraryAgent.exe (hook) reads. The section
-// lives only while one of them holds it, so the selection resets with the app.
+// AppleMusic.exe (UI) writes; AMPLibraryAgent.exe (hook) and the broker read. The
+// section lives only while one of them holds it, so the selection resets with the app.
 class SelectedEndpointStore final {
 public:
     SelectedEndpointStore() {
@@ -65,5 +66,16 @@ private:
     HANDLE mapping_{};
     Shared* view_{};
 };
+
+inline IMMDevice* OpenActiveRenderEndpoint(IMMDeviceEnumerator* enumerator, const std::wstring& id) {
+    IMMDevice* device{};
+    DWORD state{};
+    if (SUCCEEDED(enumerator->GetDevice(id.c_str(), &device)) && device &&
+        SUCCEEDED(device->GetState(&state)) && state == DEVICE_STATE_ACTIVE) {
+        return device;
+    }
+    if (device) device->Release();
+    return nullptr;
+}
 
 } // namespace ammod::output_device

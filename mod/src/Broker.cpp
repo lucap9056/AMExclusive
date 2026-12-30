@@ -2,6 +2,7 @@
 #include "IpcProtocol.h"
 #include "IpcTransport.h"
 #include "audio_v2/ResamplingPolicy.h"
+#include "output_device/SelectedEndpoint.h"
 
 #include <wrl/client.h>
 
@@ -105,7 +106,11 @@ HRESULT ProbeOutputOverride(const Message& status, std::uint16_t bits, std::uint
         if (status.endpointId[kEndpointIdChars - 1]) return E_INVALIDARG;
         hr = enumerator->GetDevice(status.endpointId, &device);
     } else {
-        hr = enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &device);
+        const auto selected = ammod::output_device::SelectedEndpointStore().Read();
+        if (!selected.empty()) {
+            device.Attach(ammod::output_device::OpenActiveRenderEndpoint(enumerator.Get(), selected));
+        }
+        if (!device) hr = enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &device);
     }
     if (FAILED(hr)) return hr;
     ComPtr<IAudioClient> client;

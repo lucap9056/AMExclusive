@@ -25,17 +25,6 @@ SelectedEndpointStore& Store() {
     return store;
 }
 
-IMMDevice* OpenActiveRenderEndpoint(IMMDeviceEnumerator* enumerator, const std::wstring& id) {
-    IMMDevice* device{};
-    DWORD state{};
-    if (SUCCEEDED(enumerator->GetDevice(id.c_str(), &device)) && device &&
-        SUCCEEDED(device->GetState(&state)) && state == DEVICE_STATE_ACTIVE) {
-        return device;
-    }
-    if (device) device->Release();
-    return nullptr;
-}
-
 HRESULT STDMETHODCALLTYPE RedirectGetDefaultAudioEndpoint(IMMDeviceEnumerator* self, EDataFlow flow,
                                                           ERole role, IMMDevice** device) {
     const auto next = g_nextGetDefaultAudioEndpoint.load(std::memory_order_acquire);
