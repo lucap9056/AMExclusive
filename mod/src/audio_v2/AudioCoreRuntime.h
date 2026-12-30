@@ -29,6 +29,7 @@ enum class AudioCoreRuntimeEvent : std::uint8_t {
     Faulted,
     Disabled,
     Telemetry,
+    Released,
 };
 
 struct AudioCoreRuntimeEventSnapshot;
@@ -463,6 +464,8 @@ private:
     std::uint32_t requiredPrebufferFrames_{};
     std::wstring nativeEndpoint_;
     std::wstring sinkEndpoint_;
+    bool liveAnnounced_{};
+    ULONGLONG releaseNoticeTick_{};
     ULONGLONG nextTelemetryTick_{};
     // Read-only classifier snapshots continue while the UI switch is Off.
     // This is deliberately separate from the Active telemetry tick so an

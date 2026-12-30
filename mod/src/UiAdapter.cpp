@@ -1692,7 +1692,9 @@ void AttachTransportObservers(const Xaml::Window& window, const std::wstring& wi
                                         g_lastTrackRowPressIdentity = rowIdentity;
                                         g_lastTrackRowPressTick = now;
                                         g_lastTrackRowPressEpoch = 0;
-                                        if (StatusSnapshot().state == RuntimeState::Active) {
+                                        const auto state = StatusSnapshot().state;
+                                        if (state == RuntimeState::Active ||
+                                            state == RuntimeState::WaitingForStream) {
                                             const auto epoch =
                                                 g_transportEpoch.fetch_add(1, std::memory_order_acq_rel) + 1;
                                             g_lastTrackRowPressEpoch = epoch;

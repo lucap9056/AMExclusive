@@ -2190,6 +2190,12 @@ void AudioCoreRuntimeEventCallback(void*, const ammod::audio_v2::AudioCoreRuntim
                                         : L"audio_core_v2_faulted", {}, snapshot.contextToken, snapshot.epoch);
         break;
     }
+    case ammod::audio_v2::AudioCoreRuntimeEvent::Released:
+        Log(L"audio core v2 released the exclusive endpoint; waiting for the next stream");
+        SendAgentEvent(ammod::ipc::MessageType::StatusChanged,
+                       ammod::ipc::RuntimeState::Off, true, {}, nullptr, S_OK,
+                       ammod::ipc::ErrorCategory::None, {}, {}, snapshot.contextToken, snapshot.epoch);
+        break;
     case ammod::audio_v2::AudioCoreRuntimeEvent::Disabled:
         SendAgentEvent(ammod::ipc::MessageType::StatusChanged,
                        ammod::ipc::RuntimeState::Off, false, {}, nullptr, S_OK,

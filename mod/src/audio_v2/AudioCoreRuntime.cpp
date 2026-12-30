@@ -1657,6 +1657,17 @@ DWORD AudioCoreRuntime::WorkerMain() noexcept {
             } else {
                 nextTelemetryTick_ = 0;
             }
+
+            // A track handoff unbinds briefly; only a lasting gap is a release.
+            constexpr ULONGLONG kReleaseSettleMs = 500;
+            const auto now = GetTickCount64();
+            if (graphBound_ || !liveAnnounced_) {
+                releaseNoticeTick_ = 0;
+            } else if (releaseNoticeTick_ == 0) {
+                releaseNoticeTick_ = now + kReleaseSettleMs;
+            } else if (now >= releaseNoticeTick_) {
+                Emit(AudioCoreRuntimeEvent::Released, S_OK);
+            }
         }
     }
     return 0;
@@ -1693,10 +1704,16 @@ bool AudioCoreRuntime::EventCurrentLocked(const AudioCoreRuntimeEventSnapshot& e
         if (event.event == AudioCoreRuntimeEvent::Active &&
             coordinator_.Phase() != AudioCoreGatePhase::Active) return false;
     }
+    if (event.event == AudioCoreRuntimeEvent::Released)
+        return UiEnabled() && !graphBound_;
     return event.event != AudioCoreRuntimeEvent::Disabled || !UiEnabled();
 }
 
 void AudioCoreRuntime::Emit(AudioCoreRuntimeEvent event, HRESULT result) noexcept {
+    if (event != AudioCoreRuntimeEvent::Telemetry) {
+        liveAnnounced_ = event == AudioCoreRuntimeEvent::Bound ||
+                         event == AudioCoreRuntimeEvent::Active;
+    }
     if (!callbacks_.onEvent && !callbacks_.onEventSnapshot) return;
     AudioCoreRuntimeEventSnapshot snapshot{};
     snapshot.event = event;
