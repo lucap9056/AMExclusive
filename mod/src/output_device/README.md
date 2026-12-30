@@ -6,6 +6,7 @@
   - `Default`：跟隨 Windows 預設裝置（共享模式）
   - 每個 active render endpoint（共享模式）
   - `[Exclusive] <裝置>`：指定裝置並開啟獨占模式
+- 獨占項目會標示目前實際佔用的裝置（使用中），以及已選定但尚未開啟的裝置（下一首生效）。
 - 選定的裝置在下一首歌開始播放時生效；獨占模式下 seek 重建輸出時也會套用。
 - 裝置不存在時，共享模式改用 Windows 預設裝置；獨占模式回報錯誤，不佔用其他裝置。
 - 歌曲結束且沒有接續播放時，狀態回到等待播放；關閉獨占模式時，等 Agent 確認釋放裝置（最多 5 秒）才顯示關閉。
@@ -31,5 +32,5 @@
 - `mod/src/Broker.cpp`：`wmain` 初始化後，將 `enabledIntent` 設為 `0`、`state` 設為 `Off`；`ProbeOutputOverride` 在未播放時使用選定的裝置，裝置不存在時回報錯誤；關閉獨占時維持 `DisablePending`，直到 Agent 回報 `Off` 或逾時
 - `mod/src/audio_v2/AudioCoreRuntime.*`：獨占 sink 直接開啟選定的裝置；新增 `Released` event
 - `mod/src/audio_v2/WasapiExclusiveSink.cpp`：指定的裝置不是 active 時回傳 `ERROR_NOT_FOUND`
-- `mod/src/HookDll.cpp`：提供選定的裝置給 runtime、轉送 `Released`
+- `mod/src/HookDll.cpp`：提供選定的裝置給 runtime、轉送 `Released`、填入 `endpointName`
 - `mod/src/IpcProtocol.h`、`mod/src/UiAdapter.cpp`：`EndpointUnavailable` 的錯誤對應與顯示文字

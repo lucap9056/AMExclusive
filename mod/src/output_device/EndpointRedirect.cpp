@@ -5,7 +5,10 @@
 #include "output_device/SelectedEndpoint.h"
 
 #include <windows.h>
+#include <functiondiscoverykeys_devpkey.h>
 #include <mmdeviceapi.h>
+#include <propsys.h>
+#include <wrl/client.h>
 
 #include <atomic>
 #include <string>
@@ -105,6 +108,24 @@ const bool g_started = [] {
 
 std::wstring SelectedOutputEndpoint(void*) noexcept {
     return Store().Read();
+}
+
+std::wstring EndpointFriendlyName(const std::wstring& endpointId) {
+    using Microsoft::WRL::ComPtr;
+    ComPtr<IMMDeviceEnumerator> enumerator;
+    ComPtr<IMMDevice> device;
+    ComPtr<IPropertyStore> properties;
+    if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_INPROC_SERVER,
+                                IID_PPV_ARGS(&enumerator))) ||
+        FAILED(enumerator->GetDevice(endpointId.c_str(), &device)) ||
+        FAILED(device->OpenPropertyStore(STGM_READ, &properties))) return {};
+
+    PROPVARIANT value{};
+    std::wstring name;
+    if (SUCCEEDED(properties->GetValue(PKEY_Device_FriendlyName, &value)) && value.vt == VT_LPWSTR)
+        name = value.pwszVal;
+    PropVariantClear(&value);
+    return name;
 }
 
 } // namespace ammod::output_device

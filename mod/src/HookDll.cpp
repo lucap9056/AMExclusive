@@ -2075,6 +2075,7 @@ void SendAgentEvent(ammod::ipc::MessageType type, ammod::ipc::RuntimeState state
     message.error = category;
     message.activeSampleRate = activeSampleRate;
     CopyText(message.endpointId, endpoint);
+    if (!endpoint.empty()) CopyText(message.endpointName, ammod::output_device::EndpointFriendlyName(endpoint));
     CopyText(message.format, displayFormat.empty() ? FormatText(format) : displayFormat);
     CopyText(message.detail, detail);
     std::lock_guard lock(g_outboundMutex);

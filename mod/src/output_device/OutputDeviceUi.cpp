@@ -239,7 +239,11 @@ void RebuildOutputDeviceMenu(const Controls::MenuFlyout& flyout) {
     }
     if (!endpoints.empty()) items.Append(Controls::MenuFlyoutSeparator());
     for (const auto& endpoint : endpoints) {
-        items.Append(MakeOutputDeviceItem(Localized(L"[独占] ", L"[Exclusive] ") + endpoint.name,
+        const bool inUse = status.state == RuntimeState::Active && endpoint.id == status.endpointId;
+        const bool pending = enabled && currentlyExclusive && endpoint.id == selected && !inUse;
+        const auto suffix = inUse ? Localized(L" · 使用中", L" · In use")
+            : pending ? Localized(L" · 下一首生效", L" · Next song") : std::wstring{};
+        items.Append(MakeOutputDeviceItem(Localized(L"[独占] ", L"[Exclusive] ") + endpoint.name + suffix,
                                           endpoint.id, true, selected, currentlyExclusive, enabled));
     }
 }
