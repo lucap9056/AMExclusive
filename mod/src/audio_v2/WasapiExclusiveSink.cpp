@@ -102,6 +102,10 @@ HRESULT WasapiExclusiveSink::Open(const WasapiSinkConfig& config) noexcept {
             hr = enumerator_->GetDefaultAudioEndpoint(eRender, eConsole, &device_);
         } else {
             hr = enumerator_->GetDevice(config_.endpointId.c_str(), &device_);
+            DWORD deviceState{};
+            if (SUCCEEDED(hr)) hr = device_->GetState(&deviceState);
+            if (SUCCEEDED(hr) && deviceState != DEVICE_STATE_ACTIVE)
+                hr = HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
         }
     }
     if (SUCCEEDED(hr)) hr = ActivateClient();

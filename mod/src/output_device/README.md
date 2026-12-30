@@ -6,7 +6,8 @@
   - `Default`：跟隨 Windows 預設裝置（共享模式）
   - 每個 active render endpoint（共享模式）
   - `[Exclusive] <裝置>`：指定裝置並開啟獨占模式
-- 選定的裝置在下一首歌開始播放時生效；裝置不存在時改用 Windows 預設裝置。
+- 選定的裝置在下一首歌開始播放時生效；獨占模式下 seek 重建輸出時也會套用。
+- 裝置不存在時，共享模式改用 Windows 預設裝置；獨占模式回報錯誤，不佔用其他裝置。
 - 未播放時設定輸出位深覆寫，會以選定的裝置檢查格式是否支援。
 - 獨占模式開關不會跨 broker 重啟保存，每次啟動都是關閉狀態。
 
@@ -16,6 +17,7 @@
 |---|---|---|
 | `OutputDeviceUi.cpp` | `AppleMusic.exe`（`am-exclusive-ui.dll`） | 每 1.5 秒檢查 `MainWindow` / `MiniPlayerWindow`，按鈕不在就重新插入；以 `Role::Controller` 連線 broker，送出 `SetEnabled`，並讀取 status 來顯示勾選狀態 |
 | `EndpointRedirect.cpp` | `AMPLibraryAgent.exe`（`am-exclusive-hook.dll`） | 替換 `IMMDeviceEnumerator` vtable 的 `GetDefaultAudioEndpoint` slot，把 Apple 取得的預設 render endpoint 換成選定裝置 |
+| `EndpointRedirect.h` | `AMPLibraryAgent.exe` | 提供選定裝置的資訊給 `HookDll.cpp` |
 | `SelectedEndpoint.h` | 兩者與 broker 共用 | 透過 `Local\AMExclusive.OutputDevice.SelectedEndpoint.<SID>` named shared memory 傳遞選定的 endpoint ID |
 | `OutputDeviceLog.h` | 兩者共用 | 寫入 DLL 旁的 `am-exclusive-output-device-ui.log` / `am-exclusive-output-device-hook.log` |
 | `CMakeLists.txt` | — | 把上述 source 加進 `am_exclusive_ui` / `am_exclusive_hook`，並為 UI link `uuid` |
@@ -25,4 +27,8 @@
 ## 修改的既有檔案
 
 - `mod/CMakeLists.txt`：結尾 `include` 本目錄的 `CMakeLists.txt`
-- `mod/src/Broker.cpp`：`wmain` 初始化後，將 `enabledIntent` 設為 `0`、`state` 設為 `Off`；`ProbeOutputOverride` 在未播放時優先使用選定的裝置
+- `mod/src/Broker.cpp`：`wmain` 初始化後，將 `enabledIntent` 設為 `0`、`state` 設為 `Off`；`ProbeOutputOverride` 在未播放時使用選定的裝置，裝置不存在時回報錯誤
+- `mod/src/audio_v2/AudioCoreRuntime.*`：獨占 sink 直接開啟選定的裝置
+- `mod/src/audio_v2/WasapiExclusiveSink.cpp`：指定的裝置不是 active 時回傳 `ERROR_NOT_FOUND`
+- `mod/src/HookDll.cpp`：提供選定的裝置給 runtime
+- `mod/src/IpcProtocol.h`、`mod/src/UiAdapter.cpp`：`EndpointUnavailable` 的錯誤對應與顯示文字

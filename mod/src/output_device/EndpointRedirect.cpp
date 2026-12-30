@@ -1,5 +1,6 @@
 #include "ProcessLifetime.h"
 #include "audio_v2/NativeRenderGateProxy.h"
+#include "output_device/EndpointRedirect.h"
 #include "output_device/OutputDeviceLog.h"
 #include "output_device/SelectedEndpoint.h"
 
@@ -101,4 +102,9 @@ const bool g_started = [] {
 }();
 
 } // namespace
+
+std::wstring SelectedOutputEndpoint(void*) noexcept {
+    return Store().Read();
+}
+
 } // namespace ammod::output_device

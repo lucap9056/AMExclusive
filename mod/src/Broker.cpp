@@ -109,6 +109,7 @@ HRESULT ProbeOutputOverride(const Message& status, std::uint16_t bits, std::uint
         const auto selected = ammod::output_device::SelectedEndpointStore().Read();
         if (!selected.empty()) {
             device.Attach(ammod::output_device::OpenActiveRenderEndpoint(enumerator.Get(), selected));
+            if (!device) return HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
         }
         if (!device) hr = enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &device);
     }
@@ -285,8 +286,8 @@ void ShowErrorDialogAsync(ErrorCategory error, HRESULT result,
                              : L"The playback device changed or is unavailable.";
             break;
         case ErrorCategory::EndpointUnavailable:
-            reason = chinese ? L"当前默认播放设备不可用。"
-                             : L"The current default playback device is unavailable.";
+            reason = chinese ? L"选定的播放设备不可用。"
+                             : L"The selected playback device is unavailable.";
             break;
         case ErrorCategory::AudioServiceUnavailable:
             reason = chinese ? L"Windows 音频服务当前不可用。"

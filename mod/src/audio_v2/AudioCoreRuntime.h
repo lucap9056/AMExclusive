@@ -57,6 +57,7 @@ struct AudioCoreRuntimeCallbacks final {
     bool (*tryAcquireProducer)(void*) noexcept{};
     void (*releaseProducer)(void*) noexcept{};
     void (*onConverterBound)(void*, void*) noexcept{};
+    std::wstring (*selectedEndpoint)(void*) noexcept{};
 };
 
 struct AudioCorePcmFillStats final {
@@ -461,6 +462,7 @@ private:
     std::atomic<std::uint64_t> boundMediaGeneration_{};
     std::uint32_t requiredPrebufferFrames_{};
     std::wstring nativeEndpoint_;
+    std::wstring sinkEndpoint_;
     ULONGLONG nextTelemetryTick_{};
     // Read-only classifier snapshots continue while the UI switch is Off.
     // This is deliberately separate from the Active telemetry tick so an

@@ -151,6 +151,7 @@ inline ErrorCategory CategorizeAudioError(HRESULT hr) noexcept {
     case AUDCLNT_E_DEVICE_INVALIDATED: return ErrorCategory::DeviceInvalidated;
     case AUDCLNT_E_SERVICE_NOT_RUNNING: return ErrorCategory::AudioServiceUnavailable;
     case AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED: return ErrorCategory::BufferSizeNotAligned;
+    case HRESULT_FROM_WIN32(ERROR_NOT_FOUND):
     case AUDCLNT_E_ENDPOINT_CREATE_FAILED: return ErrorCategory::EndpointUnavailable;
     default: return ErrorCategory::InitializeFailed;
     }

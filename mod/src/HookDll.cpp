@@ -20,6 +20,7 @@
 #include "audio_v2/AudioCoreGate.h"
 #include "audio_v2/AudioCoreRuntime.h"
 #include "audio_v2/NativeRenderGateProxy.h"
+#include "output_device/EndpointRedirect.h"
 
 #include <algorithm>
 #include <array>
@@ -4249,7 +4250,8 @@ DWORD WINAPI InitializeHooks(void*) {
         &V2ResumeNativeGraphAfterFailedHandoff, kNativeAcquisitionPassthrough,
         g_nativeTraceEnabled.load(std::memory_order_acquire),
         &AudioCoreRuntimeEventCallback, &CaptureRuntimeEventContext, &PublishRuntimeEventBoundary,
-        &TryAcquirePcmProducer, &ReleasePcmProducer, &PromoteBoundLocalConverter};
+        &TryAcquirePcmProducer, &ReleasePcmProducer, &PromoteBoundLocalConverter,
+        &ammod::output_device::SelectedOutputEndpoint};
     if (!g_audioCoreRuntime.Start(runtimeCallbacks)) {
         Log(L"audio core v2 runtime worker failed to start; core remains fail-closed");
     }

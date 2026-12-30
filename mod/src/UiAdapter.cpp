@@ -298,6 +298,9 @@ std::wstring ErrorText(ErrorCategory category) {
     case ErrorCategory::DeviceInvalidated:
         return Localized(L"默认播放设备已变化或不可用",
                          L"The default playback device changed or is unavailable");
+    case ErrorCategory::EndpointUnavailable:
+        return Localized(L"选定的播放设备不可用",
+                         L"The selected playback device is unavailable");
     case ErrorCategory::AudioServiceUnavailable:
         return Localized(L"Windows 音频服务当前不可用",
                          L"The Windows Audio service is currently unavailable");

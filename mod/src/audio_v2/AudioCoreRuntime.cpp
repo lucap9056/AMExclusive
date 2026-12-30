@@ -1709,7 +1709,7 @@ void AudioCoreRuntime::Emit(AudioCoreRuntimeEvent event, HRESULT result) noexcep
     snapshot.outputFormat = coordinator_.OutputFormat();
     snapshot.sourceFormat = coordinator_.SourceFormat();
     if (event == AudioCoreRuntimeEvent::Active)
-        wcsncpy_s(snapshot.endpointId, nativeEndpoint_.c_str(), _TRUNCATE);
+        wcsncpy_s(snapshot.endpointId, sinkEndpoint_.c_str(), _TRUNCATE);
     snapshot.resampled = coordinator_.IsResampling();
     snapshot.reducingBitDepth = coordinator_.IsReducingBitDepth();
     snapshot.sourceMappingExact = coordinator_.IsSourceMappingExact();
@@ -1930,7 +1930,12 @@ void AudioCoreRuntime::TryBindGraphLocked() noexcept {
             PcmEncoding::SignedInteger, true,
             static_cast<std::uint16_t>(snapshot.registration.sourceBitDepth)};
     }
-    config.sink.endpointId = nativeEndpoint_;
+    // Apple's endpoint may be the Windows default standing in for a missing
+    // selection. Exclusive output must fail instead of seizing that device.
+    sinkEndpoint_ = callbacks_.selectedEndpoint
+        ? callbacks_.selectedEndpoint(callbacks_.context) : std::wstring{};
+    if (sinkEndpoint_.empty()) sinkEndpoint_ = nativeEndpoint_;
+    config.sink.endpointId = sinkEndpoint_;
     config.sink.periodFrames = PeriodFrames(format.sampleRate);
     config.sink.alignmentRetries = 3;
     config.sink.lifecycleContext = callbacks_.context;
