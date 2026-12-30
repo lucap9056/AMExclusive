@@ -8,6 +8,7 @@
   - `[Exclusive] <裝置>`：指定裝置並開啟獨占模式
 - 獨占項目會標示目前實際佔用的裝置（使用中），以及已選定但尚未開啟的裝置（下一首生效）。
 - 選定的裝置在下一首歌開始播放時生效；獨占模式下 seek 重建輸出時也會套用。
+- 切到共享模式時，若裝置不支援 Apple 沿用的格式，由 Windows 轉換格式。
 - 裝置不存在時，共享模式改用 Windows 預設裝置；獨占模式回報錯誤，不佔用其他裝置。
 - 歌曲結束且沒有接續播放時，狀態回到等待播放；關閉獨占模式時，等 Agent 確認釋放裝置（最多 5 秒）才顯示關閉。
 - 未播放時設定輸出位深覆寫，會以選定的裝置檢查格式是否支援。
@@ -19,8 +20,8 @@
 |---|---|---|
 | `OutputDeviceUi.cpp` | `AppleMusic.exe`（`am-exclusive-ui.dll`） | 每 1.5 秒檢查 `MainWindow` / `MiniPlayerWindow`，按鈕不在就重新插入；以 `Role::Controller` 連線 broker，送出 `SetEnabled`，並讀取 status 來顯示勾選狀態 |
 | `EndpointRedirect.cpp` | `AMPLibraryAgent.exe`（`am-exclusive-hook.dll`） | 替換 `IMMDeviceEnumerator` vtable 的 `GetDefaultAudioEndpoint` slot，把 Apple 取得的預設 render endpoint 換成選定裝置 |
-| `EndpointRedirect.h` | `AMPLibraryAgent.exe` | 提供選定裝置的資訊給 `HookDll.cpp` |
-| `SelectedEndpoint.h` | 兩者與 broker 共用 | 透過 `Local\AMExclusive.OutputDevice.SelectedEndpoint.<SID>` named shared memory 傳遞選定的 endpoint ID |
+| `EndpointRedirect.h` | `AMPLibraryAgent.exe` | 提供選定裝置的資訊給 `HookDll.cpp`；`OpenReplacementDevice` 在 `IMMDevice::Activate` 把 Apple 快取的裝置換成目前選定的裝置；`ObserveSharedClient` 記錄共享輸出實際開啟的裝置，並在格式不受支援時啟用 Windows 格式轉換 |
+| `SelectedEndpoint.h` | 兩者與 broker 共用 | 透過 `Local\AMExclusive.OutputDevice.SelectedEndpoint.<SID>` named shared memory 傳遞選定的 endpoint ID，以及共享輸出實際開啟的 endpoint ID |
 | `OutputDeviceLog.h` | 兩者共用 | 寫入 DLL 旁的 `am-exclusive-output-device-ui.log` / `am-exclusive-output-device-hook.log` |
 | `CMakeLists.txt` | — | 把上述 source 加進 `am_exclusive_ui` / `am_exclusive_hook`，並為 UI link `uuid` |
 

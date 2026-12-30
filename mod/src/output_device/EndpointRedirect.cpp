@@ -5,12 +5,14 @@
 #include "output_device/SelectedEndpoint.h"
 
 #include <windows.h>
+#include <audioclient.h>
 #include <functiondiscoverykeys_devpkey.h>
 #include <mmdeviceapi.h>
 #include <propsys.h>
 #include <wrl/client.h>
 
 #include <atomic>
+#include <mutex>
 #include <string>
 
 namespace ammod::output_device {
@@ -19,9 +21,17 @@ namespace {
 using GetDefaultAudioEndpointFn =
     HRESULT(STDMETHODCALLTYPE*)(IMMDeviceEnumerator*, EDataFlow, ERole, IMMDevice**);
 
+using InitializeClientFn = HRESULT(STDMETHODCALLTYPE*)(IAudioClient*, AUDCLNT_SHAREMODE, DWORD, REFERENCE_TIME,
+                                                       REFERENCE_TIME, const WAVEFORMATEX*, LPCGUID);
+
 constexpr std::size_t kGetDefaultAudioEndpointSlot = 4;
+constexpr std::size_t kInitializeClientSlot = 3;
 
 std::atomic<GetDefaultAudioEndpointFn> g_nextGetDefaultAudioEndpoint{};
+std::atomic<InitializeClientFn> g_nextInitializeClient{};
+std::mutex g_sharedClientMutex;
+IUnknown* g_sharedClient{};        // identity only, guarded by g_sharedClientMutex
+std::wstring g_sharedClientDevice; // guarded by g_sharedClientMutex
 std::atomic<bool> g_loggedUnavailable{};
 
 SelectedEndpointStore& Store() {
@@ -70,6 +80,29 @@ bool PatchGetDefaultAudioEndpointSlot(IMMDeviceEnumerator* enumerator) {
     DWORD ignored{};
     VirtualProtect(slot, sizeof(void*), oldProtect, &ignored);
     return true;
+}
+
+// Apple keeps the mix format of the output it opened first. After leaving the
+// software pump or changing device, the real engine may reject it.
+HRESULT STDMETHODCALLTYPE InitializeSharedClient(IAudioClient* self, AUDCLNT_SHAREMODE shareMode, DWORD flags,
+                                                 REFERENCE_TIME duration, REFERENCE_TIME periodicity,
+                                                 const WAVEFORMATEX* format, LPCGUID sessionGuid) {
+    const auto next = g_nextInitializeClient.load(std::memory_order_acquire);
+    if (!ammod::ProcessExiting() && shareMode == AUDCLNT_SHAREMODE_SHARED && format) {
+        WAVEFORMATEX* closest{};
+        const HRESULT supported = self->IsFormatSupported(shareMode, format, &closest);
+        CoTaskMemFree(closest);
+        if (supported != S_OK) {
+            flags |= AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
+            Log(L"shared client uses Windows format conversion rate=" + std::to_wstring(format->nSamplesPerSec));
+        }
+    }
+    const HRESULT result = next(self, shareMode, flags, duration, periodicity, format, sessionGuid);
+    if (SUCCEEDED(result) && shareMode == AUDCLNT_SHAREMODE_SHARED) {
+        std::lock_guard lock(g_sharedClientMutex);
+        if (g_sharedClient == self) Store().WriteSharedOutput(g_sharedClientDevice);
+    }
+    return result;
 }
 
 DWORD WINAPI InstallEndpointRedirect(void*) {
@@ -126,6 +159,60 @@ std::wstring EndpointFriendlyName(const std::wstring& endpointId) {
         name = value.pwszVal;
     PropVariantClear(&value);
     return name;
+}
+
+void ObserveSharedClient(IUnknown* client, IMMDevice* device) noexcept {
+    LPWSTR id{};
+    if (SUCCEEDED(device->GetId(&id))) {
+        std::lock_guard lock(g_sharedClientMutex);
+        g_sharedClient = client;
+        g_sharedClientDevice = id;
+    }
+    CoTaskMemFree(id);
+
+    void** slot = &(*reinterpret_cast<void***>(client))[kInitializeClientSlot];
+    auto* replacement = reinterpret_cast<void*>(&InitializeSharedClient);
+    if (*slot == replacement) return;
+    // Another vtable layout may carry a different implementation; one stored
+    // original can only serve one of them.
+    InitializeClientFn expected{};
+    const auto original = reinterpret_cast<InitializeClientFn>(*slot);
+    if (!g_nextInitializeClient.compare_exchange_strong(expected, original) && expected != original) {
+        Log(L"shared client cannot be observed; IAudioClient implementation changed");
+        return;
+    }
+    DWORD oldProtect{};
+    if (!VirtualProtect(slot, sizeof(void*), PAGE_READWRITE, &oldProtect)) {
+        Log(L"VirtualProtect on IAudioClient vtable failed error=" + std::to_wstring(GetLastError()));
+        return;
+    }
+    InterlockedExchangePointer(slot, replacement);
+    DWORD ignored{};
+    VirtualProtect(slot, sizeof(void*), oldProtect, &ignored);
+}
+
+IMMDevice* OpenReplacementDevice(IMMDevice* device) noexcept {
+    using Microsoft::WRL::ComPtr;
+    if (!g_nextGetDefaultAudioEndpoint.load(std::memory_order_acquire)) return nullptr;
+    ComPtr<IMMEndpoint> endpoint;
+    EDataFlow flow{};
+    if (FAILED(device->QueryInterface(IID_PPV_ARGS(&endpoint))) ||
+        FAILED(endpoint->GetDataFlow(&flow)) || flow != eRender) return nullptr;
+
+    ComPtr<IMMDeviceEnumerator> enumerator;
+    ComPtr<IMMDevice> target;
+    if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_INPROC_SERVER,
+                                IID_PPV_ARGS(&enumerator))) ||
+        FAILED(enumerator->GetDefaultAudioEndpoint(eRender, eMultimedia, &target))) return nullptr;
+
+    LPWSTR currentId{};
+    LPWSTR targetId{};
+    const bool replace = SUCCEEDED(device->GetId(&currentId)) && SUCCEEDED(target->GetId(&targetId)) &&
+        wcscmp(currentId, targetId) != 0;
+    if (replace) Log(L"cached render endpoint replaced endpoint=" + std::wstring(targetId));
+    CoTaskMemFree(currentId);
+    CoTaskMemFree(targetId);
+    return replace ? target.Detach() : nullptr;
 }
 
 } // namespace ammod::output_device

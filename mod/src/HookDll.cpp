@@ -22,6 +22,8 @@
 #include "audio_v2/NativeRenderGateProxy.h"
 #include "output_device/EndpointRedirect.h"
 
+#include <wrl/client.h>
+
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -3871,12 +3873,16 @@ void HookV2Device(IMMDevice* device);
 HRESULT STDMETHODCALLTYPE HookV2DeviceActivate(IMMDevice* self, REFIID iid, DWORD context,
                                                PROPVARIANT* params, void** object) {
     if (ammod::ProcessExiting()) return g_v2OriginalDeviceActivate ? g_v2OriginalDeviceActivate(self, iid, context, params, object) : E_UNEXPECTED;
+    const bool appleClient = !ammod::audio_v2::NativeProxyBypassed() &&
+        (iid == __uuidof(IAudioClient) || iid == __uuidof(IAudioClient2) || iid == __uuidof(IAudioClient3));
+    Microsoft::WRL::ComPtr<IMMDevice> replacementDevice;
+    if (appleClient) replacementDevice.Attach(ammod::output_device::OpenReplacementDevice(self));
+    if (replacementDevice) self = replacementDevice.Get();
     const auto result = g_v2OriginalDeviceActivate
         ? g_v2OriginalDeviceActivate(self, iid, context, params, object) : E_UNEXPECTED;
-    if (FAILED(result) || !object || !*object || ammod::audio_v2::NativeProxyBypassed() ||
-        !g_audioCoreRuntime.UiEnabled() ||
-        (iid != __uuidof(IAudioClient) && iid != __uuidof(IAudioClient2) &&
-         iid != __uuidof(IAudioClient3))) {
+    if (FAILED(result) || !object || !*object || !appleClient) return result;
+    if (!g_audioCoreRuntime.UiEnabled()) {
+        ammod::output_device::ObserveSharedClient(static_cast<IUnknown*>(*object), self);
         return result;
     }
 
