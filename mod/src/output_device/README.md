@@ -8,7 +8,7 @@
   - `[Exclusive] <裝置>`：指定裝置並開啟獨占模式
 - 選定的裝置在下一首歌開始播放時生效；獨占模式下 seek 重建輸出時也會套用。
 - 裝置不存在時，共享模式改用 Windows 預設裝置；獨占模式回報錯誤，不佔用其他裝置。
-- 歌曲結束且沒有接續播放時，狀態回到等待播放。
+- 歌曲結束且沒有接續播放時，狀態回到等待播放；關閉獨占模式時，等 Agent 確認釋放裝置（最多 5 秒）才顯示關閉。
 - 未播放時設定輸出位深覆寫，會以選定的裝置檢查格式是否支援。
 - 獨占模式開關不會跨 broker 重啟保存，每次啟動都是關閉狀態。
 
@@ -28,7 +28,7 @@
 ## 修改的既有檔案
 
 - `mod/CMakeLists.txt`：結尾 `include` 本目錄的 `CMakeLists.txt`
-- `mod/src/Broker.cpp`：`wmain` 初始化後，將 `enabledIntent` 設為 `0`、`state` 設為 `Off`；`ProbeOutputOverride` 在未播放時使用選定的裝置，裝置不存在時回報錯誤
+- `mod/src/Broker.cpp`：`wmain` 初始化後，將 `enabledIntent` 設為 `0`、`state` 設為 `Off`；`ProbeOutputOverride` 在未播放時使用選定的裝置，裝置不存在時回報錯誤；關閉獨占時維持 `DisablePending`，直到 Agent 回報 `Off` 或逾時
 - `mod/src/audio_v2/AudioCoreRuntime.*`：獨占 sink 直接開啟選定的裝置；新增 `Released` event
 - `mod/src/audio_v2/WasapiExclusiveSink.cpp`：指定的裝置不是 active 時回傳 `ERROR_NOT_FOUND`
 - `mod/src/HookDll.cpp`：提供選定的裝置給 runtime、轉送 `Released`

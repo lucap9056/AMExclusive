@@ -781,7 +781,7 @@ void ApplyStatus(const Controls::ToggleSwitch& toggle) {
         presentation = Localized(L"已启用", L"Enabled");
         if (status.endpointName[0]) presentation += L" · " + std::wstring(status.endpointName);
     } else if (status.state == RuntimeState::DisablePending) {
-        presentation = Localized(L"正在恢复共享输出…", L"Restoring shared output…");
+        presentation = Localized(L"正在释放独占设备…", L"Releasing the exclusive device…");
     } else if (status.enabledIntent && (status.error == ErrorCategory::HookLoadFailed ||
                                       status.error == ErrorCategory::ProtocolVersionMismatch)) {
         // Surface a component failure while preserving the user's intent;
