@@ -163,6 +163,9 @@ public:
     // join and the control mutex instead of hanging the exiting thread.
     void AbandonForProcessExit() noexcept;
     void SetUiEnabled(bool enabled) noexcept;
+    bool NativeClientStarted() const noexcept;
+    bool OutputInUse() const noexcept;
+    void AnnounceActive() noexcept;
     void SetHardwareBufferMilliseconds(std::uint32_t milliseconds) noexcept;
     void SetAllowResampling(bool enabled) noexcept;
     void SetOutputOverrides(audio::OutputOverrides overrides) noexcept;

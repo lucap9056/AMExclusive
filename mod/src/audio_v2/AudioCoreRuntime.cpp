@@ -226,6 +226,21 @@ void AudioCoreRuntime::SetUiEnabled(bool enabled) noexcept {
     Emit(AudioCoreRuntimeEvent::Disabled, S_OK);
 }
 
+bool AudioCoreRuntime::NativeClientStarted() const noexcept {
+    ControlScope lock(*this);
+    return nativeStarted_;
+}
+
+bool AudioCoreRuntime::OutputInUse() const noexcept {
+    ControlScope lock(*this);
+    return nativeStarted_ || graphBound_;
+}
+
+void AudioCoreRuntime::AnnounceActive() noexcept {
+    ControlScope lock(*this);
+    if (coordinator_.Phase() == AudioCoreGatePhase::Active) Emit(AudioCoreRuntimeEvent::Active, S_OK);
+}
+
 void AudioCoreRuntime::SetHardwareBufferMilliseconds(std::uint32_t milliseconds) noexcept {
     if (milliseconds < 1 || milliseconds > 100) return;
     // Match the exclusive-enable lifecycle: persist/arm the new value now, but

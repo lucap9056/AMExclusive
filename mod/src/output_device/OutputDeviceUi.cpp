@@ -69,7 +69,7 @@ Message StatusSnapshot(bool& available) {
 
 bool InTransition(const Message& status) {
     return status.state == RuntimeState::Probing || status.state == RuntimeState::Initializing ||
-           status.state == RuntimeState::AlignRetry || status.state == RuntimeState::DisablePending;
+           status.state == RuntimeState::AlignRetry;
 }
 
 bool UseChineseUi() {
@@ -200,6 +200,19 @@ std::vector<RenderEndpoint> EnumerateRenderEndpoints() {
     return endpoints;
 }
 
+std::wstring DefaultRenderEndpointId() {
+    com_ptr<IMMDeviceEnumerator> enumerator;
+    com_ptr<IMMDevice> device;
+    LPWSTR id{};
+    if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
+                                __uuidof(IMMDeviceEnumerator), enumerator.put_void())) ||
+        FAILED(enumerator->GetDefaultAudioEndpoint(eRender, eMultimedia, device.put())) ||
+        FAILED(device->GetId(&id))) return {};
+    std::wstring endpoint(id);
+    CoTaskMemFree(id);
+    return endpoint;
+}
+
 void SelectOutputDevice(const std::wstring& endpointId, bool exclusive, bool currentlyExclusive) {
     Log(L"user selected output device exclusive=" + std::to_wstring(exclusive) +
         L" endpoint=" + (endpointId.empty() ? std::wstring(L"<default>") : endpointId));
@@ -228,21 +241,32 @@ void RebuildOutputDeviceMenu(const Controls::MenuFlyout& flyout) {
     const bool currentlyExclusive = status.enabledIntent != 0;
     const bool enabled = brokerAvailable && !InTransition(status);
     const auto selected = Store().Read();
+    const auto nextSong = Localized(L" · 下一首生效", L" · Next song");
+    const auto sharedOutput = Store().ReadSharedOutput();
+    const auto selectedDevice = selected.empty() ? DefaultRenderEndpointId() : selected;
+    const bool sharedPending = !currentlyExclusive &&
+        (status.state == RuntimeState::DisablePending ||
+         (!sharedOutput.empty() && sharedOutput != selectedDevice));
+    const auto sharedSuffix = [&](const std::wstring& id) {
+        return sharedPending && id == selected ? nextSong : std::wstring{};
+    };
     auto items = flyout.Items();
     items.Clear();
-    items.Append(MakeOutputDeviceItem(Localized(L"默认", L"Default"), {}, false, selected,
+    items.Append(MakeOutputDeviceItem(Localized(L"默认", L"Default") + sharedSuffix({}), {}, false, selected,
                                       currentlyExclusive, enabled));
     const auto endpoints = EnumerateRenderEndpoints();
     for (const auto& endpoint : endpoints) {
-        items.Append(MakeOutputDeviceItem(endpoint.name, endpoint.id, false, selected,
+        items.Append(MakeOutputDeviceItem(endpoint.name + sharedSuffix(endpoint.id), endpoint.id, false, selected,
                                           currentlyExclusive, enabled));
     }
     if (!endpoints.empty()) items.Append(Controls::MenuFlyoutSeparator());
     for (const auto& endpoint : endpoints) {
-        const bool inUse = status.state == RuntimeState::Active && endpoint.id == status.endpointId;
+        const bool exclusiveLive = status.state == RuntimeState::Active ||
+                                   status.state == RuntimeState::DisablePending;
+        const bool inUse = exclusiveLive && endpoint.id == status.endpointId;
         const bool pending = enabled && currentlyExclusive && endpoint.id == selected && !inUse;
         const auto suffix = inUse ? Localized(L" · 使用中", L" · In use")
-            : pending ? Localized(L" · 下一首生效", L" · Next song") : std::wstring{};
+            : pending ? nextSong : std::wstring{};
         items.Append(MakeOutputDeviceItem(Localized(L"[独占] ", L"[Exclusive] ") + endpoint.name + suffix,
                                           endpoint.id, true, selected, currentlyExclusive, enabled));
     }

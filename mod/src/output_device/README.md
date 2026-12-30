@@ -6,11 +6,12 @@
   - `Default`：跟隨 Windows 預設裝置（共享模式）
   - 每個 active render endpoint（共享模式）
   - `[Exclusive] <裝置>`：指定裝置並開啟獨占模式
-- 獨占項目會標示目前實際佔用的裝置（使用中），以及已選定但尚未開啟的裝置（下一首生效）。
-- 選定的裝置在下一首歌開始播放時生效；獨占模式下 seek 重建輸出時也會套用。
-- 切到共享模式時，若裝置不支援 Apple 沿用的格式，由 Windows 轉換格式。
+- 切換裝置或獨占模式都在 Apple Music 重建輸出時生效：換到不同格式的歌曲、手動換歌、拖曳進度條，或暫停約 5 秒後恢復播放。同格式的歌曲連續播放時沿用原本的輸出。
+  - 生效前，目前歌曲維持原本的輸出；關閉獨占模式也會繼續獨占播放，不會中斷聲音。
+  - 選單標示目前獨占的裝置（使用中），以及已選定但尚未生效的裝置（下一首生效）。
+  - 切到共享模式時，若裝置不支援 Apple 沿用的格式，由 Windows 轉換格式。
 - 裝置不存在時，共享模式改用 Windows 預設裝置；獨占模式回報錯誤，不佔用其他裝置。
-- 歌曲結束且沒有接續播放時，狀態回到等待播放；關閉獨占模式時，等 Agent 確認釋放裝置（最多 5 秒）才顯示關閉。
+- 歌曲結束且沒有接續播放時，狀態回到等待播放。
 - 未播放時設定輸出位深覆寫，會以選定的裝置檢查格式是否支援。
 - 獨占模式開關不會跨 broker 重啟保存，每次啟動都是關閉狀態。
 
@@ -30,8 +31,8 @@
 ## 修改的既有檔案
 
 - `mod/CMakeLists.txt`：結尾 `include` 本目錄的 `CMakeLists.txt`
-- `mod/src/Broker.cpp`：`wmain` 初始化後，將 `enabledIntent` 設為 `0`、`state` 設為 `Off`；`ProbeOutputOverride` 在未播放時使用選定的裝置，裝置不存在時回報錯誤；關閉獨占時維持 `DisablePending`，直到 Agent 回報 `Off` 或逾時
+- `mod/src/Broker.cpp`：`wmain` 初始化後，將 `enabledIntent` 設為 `0`、`state` 設為 `Off`；`ProbeOutputOverride` 在未播放時使用選定的裝置，裝置不存在時回報錯誤；關閉獨占時維持 `DisablePending`，直到 Agent 回報 `Off`
 - `mod/src/audio_v2/AudioCoreRuntime.*`：獨占 sink 直接開啟選定的裝置；新增 `Released` event
 - `mod/src/audio_v2/WasapiExclusiveSink.cpp`：指定的裝置不是 active 時回傳 `ERROR_NOT_FOUND`
-- `mod/src/HookDll.cpp`：提供選定的裝置給 runtime、轉送 `Released`、填入 `endpointName`
-- `mod/src/IpcProtocol.h`、`mod/src/UiAdapter.cpp`：`EndpointUnavailable` 的錯誤對應與顯示文字
+- `mod/src/HookDll.cpp`：提供選定的裝置給 runtime、轉送 `Released`、填入 `endpointName`；關閉獨占時等 Apple 停止目前的輸出才套用
+- `mod/src/IpcProtocol.h`、`mod/src/UiAdapter.cpp`：`EndpointUnavailable` 的錯誤對應與顯示文字；`UiAdapter.cpp` 在設定頁標示下一首生效

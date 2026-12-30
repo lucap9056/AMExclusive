@@ -189,6 +189,7 @@ std::atomic<bool> g_suppressResamplingToggle{};
 std::atomic<int> g_programmaticResamplingValue{-1};
 std::atomic<std::uint64_t> g_lastLoggedGeneration{UINT64_MAX};
 std::atomic<std::uint64_t> g_transportEpoch{};
+std::atomic<bool> g_playing{};
 std::atomic<std::uint64_t> g_activeSeekEpoch{};
 std::atomic<std::uintptr_t> g_activeSeekOwner{};
 std::atomic<ULONGLONG> g_lastSkipPointerTick{};
@@ -219,6 +220,7 @@ bool AttachOrRefreshToggle(const Xaml::DependencyObject& page);
 void ScheduleTransportObserverAttach();
 void ScheduleUiDiscovery();
 void SchedulePlaybackStateSync();
+void ScheduleStatusRefresh();
 
 void CALLBACK WindowLifecycleEvent(HWINEVENTHOOK, DWORD event, HWND window,
                                    LONG objectId, LONG childId, DWORD, DWORD) {
@@ -773,15 +775,14 @@ void ApplyStatus(const Controls::ToggleSwitch& toggle) {
     }
     const bool transition = status.state == RuntimeState::Probing ||
                             status.state == RuntimeState::Initializing ||
-                            status.state == RuntimeState::AlignRetry ||
-                            status.state == RuntimeState::DisablePending;
+                            status.state == RuntimeState::AlignRetry;
     toggle.IsEnabled(!transition);
     std::wstring presentation;
     if (status.state == RuntimeState::Active) {
         presentation = Localized(L"已启用", L"Enabled");
         if (status.endpointName[0]) presentation += L" · " + std::wstring(status.endpointName);
     } else if (status.state == RuntimeState::DisablePending) {
-        presentation = Localized(L"正在释放独占设备…", L"Releasing the exclusive device…");
+        presentation = Localized(L"已关闭 · 下一首恢复共享输出", L"Off · Shared output from the next song");
     } else if (status.enabledIntent && (status.error == ErrorCategory::HookLoadFailed ||
                                       status.error == ErrorCategory::ProtocolVersionMismatch)) {
         // Surface a component failure while preserving the user's intent;
@@ -789,7 +790,9 @@ void ApplyStatus(const Controls::ToggleSwitch& toggle) {
         presentation = ErrorText(status.error);
     } else if (status.state == RuntimeState::Requested ||
                status.state == RuntimeState::WaitingForStream) {
-        presentation = Localized(L"已开启 · 等待播放", L"Enabled · Waiting for playback");
+        presentation = g_playing.load()
+            ? Localized(L"已开启 · 下一首生效", L"Enabled · Applies from the next song")
+            : Localized(L"已开启 · 等待播放", L"Enabled · Waiting for playback");
     } else if (status.enabledIntent) {
         presentation = Localized(L"正在启用当前默认播放设备…",
                                  L"Enabling the current default playback device…");
@@ -1180,6 +1183,8 @@ void RefreshPlaybackState(const std::shared_ptr<UiWindowContext>& context) noexc
         }
         g_playbackObserverOwner.store(context.get());
         context->playbackError = 0;
+        const bool nowPlaying = observed == ammod::ui::PlaybackState::Playing;
+        if (g_playing.exchange(nowPlaying) != nowPlaying) ScheduleStatusRefresh();
         const auto sync = g_playbackSync.load();
         if (observed == ammod::ui::PlaybackState::Unknown ||
             (observed == context->lastPlaybackState && queueItem == context->lastPlaybackItem &&

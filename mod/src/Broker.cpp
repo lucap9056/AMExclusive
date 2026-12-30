@@ -28,7 +28,6 @@ namespace {
 constexpr std::uint32_t kDefaultHardwareBufferMs = 20;
 constexpr std::uint32_t kMinimumHardwareBufferMs = 1;
 constexpr std::uint32_t kMaximumHardwareBufferMs = 100;
-constexpr DWORD kDisableAckTimeoutMs = 5000;
 
 std::filesystem::path BrokerIniPath();
 
@@ -943,25 +942,6 @@ void HandleOutputOverride(const Message& incoming, HANDLE source) {
     WriteMessage(source, reply);
 }
 
-void ExpireDisablePendingAsync(const GUID& intentToken) {
-    std::thread([intentToken] {
-        Sleep(kDisableAckTimeoutMs);
-        Message status{};
-        {
-            std::lock_guard lock(g_mutex);
-            if (g_status.state != RuntimeState::DisablePending ||
-                !IsEqualGUID(g_status.requestId, intentToken)) return;
-            ++g_status.generation;
-            g_status.state = RuntimeState::Off;
-            g_status.senderPid = GetCurrentProcessId();
-            GetSystemTimeAsFileTime(&g_status.timestampUtc);
-            status = g_status;
-        }
-        Log(L"Agent did not confirm the exclusive release before the timeout");
-        Broadcast(status, nullptr);
-    }).detach();
-}
-
 void HandleMessage(const Message& incoming, HANDLE source) {
     Log(L"handle type=" + std::to_wstring(static_cast<unsigned>(incoming.type)) +
         L" role=" + std::to_wstring(static_cast<unsigned>(incoming.role)));
@@ -1098,7 +1078,8 @@ void HandleMessage(const Message& incoming, HANDLE source) {
         g_status.requestId = intentToken;
         if (incoming.type == MessageType::SetEnabled) CoCreateGuid(&g_status.requestId);
         if (!g_status.enabledIntent) {
-            if (g_status.state != RuntimeState::DisablePending) g_status.state = RuntimeState::Off;
+            // The Agent keeps the current song exclusive and may still report it.
+            if (g_status.state != RuntimeState::Off) g_status.state = RuntimeState::DisablePending;
             g_status.error = ErrorCategory::None;
             g_status.hresult = S_OK;
         }
@@ -1107,8 +1088,6 @@ void HandleMessage(const Message& incoming, HANDLE source) {
         status = g_status;
     }
     Broadcast(status, source);
-    if (incoming.type == MessageType::SetEnabled && status.state == RuntimeState::DisablePending)
-        ExpireDisablePendingAsync(status.requestId);
     if (showError) ShowErrorDialogAsync(status.error, status.hresult, status.generation);
 }
 

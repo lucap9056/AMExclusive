@@ -218,6 +218,8 @@ GUID g_brokerIntentToken{};
 HANDLE g_pipe{INVALID_HANDLE_VALUE};
 std::atomic<bool> g_ipcConnected{};
 std::atomic<bool> g_ipcEnabled{};
+std::mutex g_exclusiveModeMutex;
+bool g_disableDeferred{}; // guarded by g_exclusiveModeMutex
 std::atomic<bool> g_qualityHooksInstalled{};
 ammod::audio_v2::AudioCoreGate g_audioCoreGate;
 ammod::ProcessLifetimeOwner<ammod::audio_v2::AudioCoreRuntime> g_runtimeOwner;
@@ -3870,12 +3872,42 @@ ammod::audio_v2::NativeAudioCallbacks V2NativeCallbacks() noexcept {
 
 void HookV2Device(IMMDevice* device);
 
+void ApplyExclusiveModeLocked(bool enabled) {
+    g_disableDeferred = false;
+    g_ipcEnabled.store(enabled, std::memory_order_release);
+    if (!enabled) g_nativeP0Puller.DisableForUiOff();
+    g_audioCoreGate.SetUiEnabled(enabled);
+    g_audioCoreRuntime.SetUiEnabled(enabled);
+}
+
+// Apple's current client is a software pump without a device, so leaving
+// exclusive mode before Apple replaces that client would mute the song.
+void RequestExclusiveMode(bool enabled) {
+    std::lock_guard lock(g_exclusiveModeMutex);
+    if (!enabled && g_audioCoreRuntime.OutputInUse()) {
+        if (!g_disableDeferred) Log(L"exclusive mode stays on until Apple replaces the current output");
+        g_disableDeferred = true;
+        return;
+    }
+    const bool resumed = enabled && g_disableDeferred;
+    ApplyExclusiveModeLocked(enabled);
+    if (resumed) g_audioCoreRuntime.AnnounceActive();
+}
+
+void FinishDeferredDisable(bool outputReleased) {
+    std::lock_guard lock(g_exclusiveModeMutex);
+    if (!g_disableDeferred || !outputReleased) return;
+    ApplyExclusiveModeLocked(false);
+    Log(L"deferred exclusive mode disable applied");
+}
+
 HRESULT STDMETHODCALLTYPE HookV2DeviceActivate(IMMDevice* self, REFIID iid, DWORD context,
                                                PROPVARIANT* params, void** object) {
     if (ammod::ProcessExiting()) return g_v2OriginalDeviceActivate ? g_v2OriginalDeviceActivate(self, iid, context, params, object) : E_UNEXPECTED;
     const bool appleClient = !ammod::audio_v2::NativeProxyBypassed() &&
         (iid == __uuidof(IAudioClient) || iid == __uuidof(IAudioClient2) || iid == __uuidof(IAudioClient3));
     Microsoft::WRL::ComPtr<IMMDevice> replacementDevice;
+    if (appleClient) FinishDeferredDisable(!g_audioCoreRuntime.NativeClientStarted());
     if (appleClient) replacementDevice.Attach(ammod::output_device::OpenReplacementDevice(self));
     if (replacementDevice) self = replacementDevice.Get();
     const auto result = g_v2OriginalDeviceActivate
@@ -4131,10 +4163,10 @@ DWORD WINAPI PipeClientLoop(void*) {
             std::lock_guard lock(g_pipeMutex);
             g_pipe = pipe;
             g_ipcConnected.store(true);
-            g_ipcEnabled.store(false, std::memory_order_release);
-            g_audioCoreGate.SetUiEnabled(false);
-            g_nativeP0Puller.DisableForUiOff();
-            g_audioCoreRuntime.SetUiEnabled(false);
+            {
+                std::lock_guard modeLock(g_exclusiveModeMutex);
+                ApplyExclusiveModeLocked(false);
+            }
             auto hello = NewMessage(MessageType::Hello, Role::Agent);
             hello.agentPid = GetCurrentProcessId();
             if (!WriteMessage(pipe, hello)) g_ipcConnected.store(false);
@@ -4147,6 +4179,7 @@ DWORD WINAPI PipeClientLoop(void*) {
 
         Message incoming{};
         while (g_ipcConnected.load()) {
+            FinishDeferredDisable(!g_audioCoreRuntime.OutputInUse());
             OutboundAgentEvent outbound{};
             const bool hasOutbound = TakeOutboundAgentEvent(outbound);
             if (hasOutbound && !WriteMessage(pipe, outbound.message)) {
@@ -4176,10 +4209,7 @@ DWORD WINAPI PipeClientLoop(void*) {
                 g_audioCoreRuntime.SetHardwareBufferMilliseconds(hardwareBufferMs);
                 g_audioCoreRuntime.SetAllowResampling(incoming.allowResampling != 0);
                 g_audioCoreRuntime.SetOutputOverrides(incoming.outputOverrides);
-                g_ipcEnabled.store(enabled, std::memory_order_release);
-                if (!enabled) g_nativeP0Puller.DisableForUiOff();
-                g_audioCoreGate.SetUiEnabled(enabled);
-                g_audioCoreRuntime.SetUiEnabled(enabled);
+                RequestExclusiveMode(enabled);
                 Log(L"broker status received enabled=" +
                     std::to_wstring(incoming.enabledIntent) + L" state=" +
                     std::to_wstring(static_cast<unsigned>(incoming.state)) +
@@ -4227,10 +4257,10 @@ DWORD WINAPI PipeClientLoop(void*) {
         {
             std::lock_guard lock(g_pipeMutex);
             g_ipcConnected.store(false);
-            g_ipcEnabled.store(false);
-            g_audioCoreGate.SetUiEnabled(false);
-            g_nativeP0Puller.DisableForUiOff();
-            g_audioCoreRuntime.SetUiEnabled(false);
+            {
+                std::lock_guard modeLock(g_exclusiveModeMutex);
+                ApplyExclusiveModeLocked(false);
+            }
             if (g_pipe == pipe) g_pipe = INVALID_HANDLE_VALUE;
         }
         CloseHandle(pipe);
